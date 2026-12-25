@@ -1,7 +1,9 @@
 'use strict';
-/* Aquela Galera - The Fighting Game (PC) — protótipo jogável em Canvas.
-   Projeto separado da versão Mobile: não é um port das 59 mil linhas do
-   Android, é uma primeira versão de PC para testar a gameplay no teclado. */
+/* Aquela Galera - The Fighting Game (PC) v2 — jogável em Canvas.
+   Desenvolvida a partir do fork completo do projeto Mobile (Guigo/
+   DarknessMetal7): sprites, cenários e logo reais do projeto original.
+   Não é um port das 59 mil linhas do Android; é a versão de PC no teclado,
+   com intro, seleção de personagem (4 lutadores) e 3 cenários. */
 
 const W = 960, H = 540, GROUND_Y = 492;
 const STAGE_MIN = 70, STAGE_MAX = W - 70, MIN_DIST = 78;
@@ -13,6 +15,18 @@ const ATTACKS = {
   special: { dur: 0.68, activeStart: 0.30, activeEnd: 0.52, range: 178, dmg: 15, knock: 430, stun: 0.50 },
 };
 const SPECIAL_COOLDOWN = 1.4;
+
+const FIGHTERS = [
+  { id: 'darkness', name: 'DARKNESS' },
+  { id: 'batuta',   name: 'BATUTA' },
+  { id: 'alex',     name: 'ALEX' },
+  { id: 'piu',      name: 'PIU' },
+];
+const STAGES = [
+  { id: 'bar',    name: 'BAR' },
+  { id: 'terror', name: 'TERROR' },
+  { id: 'treino', name: 'TREINO' },
+];
 
 class Fighter {
   constructor(name, x, facing) {
@@ -151,7 +165,7 @@ function makeCpu() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { Fighter, ATTACKS, separate, makeCpu, W, H, GROUND_Y };
+  module.exports = { Fighter, ATTACKS, separate, makeCpu, FIGHTERS, STAGES, W, H, GROUND_Y };
 }
 
 /* ============================ Navegador ============================ */
@@ -163,17 +177,23 @@ if (typeof document !== 'undefined') {
     'pular','pular2','pular3','pular4','pular5','agachar','agachar2','agachar3','soco','soco2',
     'chute','chute2','especial','especial2','hit','hit3','bloquear','bloquear2','cair4','cair6',
     'levantar','vitoria','vitoria2'];
-  const images = { bar: new Image() };
-  images.bar.src = (window.ASSETS && window.ASSETS['assets/bar.jpg']) || 'assets/bar.jpg';
-  for (const who of ['darkness', 'batuta']) {
-    images[who] = {};
-    for (const f of FRAMES) { const im = new Image(); const path = `assets/${who}/${f}.png`; im.src = (window.ASSETS && window.ASSETS[path]) || path; images[who][f] = im; }
+  const loadImg = (path) => {
+    const im = new Image();
+    im.src = (window.ASSETS && window.ASSETS[path]) || path;
+    return im;
+  };
+  const images = { logo: loadImg('assets/logo.png'), stages: {} };
+  for (const st of STAGES) images.stages[st.id] = loadImg(`assets/cenarios/${st.id}.jpg`);
+  for (const ft of FIGHTERS) {
+    images[ft.id] = {};
+    for (const f of FRAMES) images[ft.id][f] = loadImg(`assets/${ft.id}/${f}.png`);
   }
 
   const player = new Fighter('DARKNESS', 260, 1);
   const cpuFighter = new Fighter('BATUTA', 700, -1);
   const cpu = makeCpu();
-  let screen = 'title'; // title | intro | fight | roundEnd | matchEnd
+  let playerIdx = 0, cpuIdx = 1, stageIdx = 0;
+  let screen = 'intro'; // intro | select | roundIntro | fight | roundEnd | matchEnd
   let screenT = 0, round = 1, timer = 60, shake = 0;
   let effects = [];
   const keys = {};
@@ -184,19 +204,30 @@ if (typeof document !== 'undefined') {
     const k = e.key.toLowerCase();
     if (!keys[k]) pressed[k] = true;
     keys[k] = true;
-    if (e.key === 'Enter') {
-      if (screen === 'title' || screen === 'matchEnd') startMatch();
+    if (screen === 'intro' && e.key === 'Enter') { screen = 'select'; screenT = 0; }
+    else if (screen === 'select') {
+      if (k === 'a' || k === 'arrowleft') playerIdx = (playerIdx + FIGHTERS.length - 1) % FIGHTERS.length;
+      else if (k === 'd' || k === 'arrowright') playerIdx = (playerIdx + 1) % FIGHTERS.length;
+      else if (k === 'c') stageIdx = (stageIdx + 1) % STAGES.length;
+      else if (e.key === 'Enter' || k === 'j') startMatch();
+    } else if (screen === 'matchEnd') {
+      if (e.key === 'Enter') startMatch();
+      else if (e.key === 'Escape' || k === 't') { screen = 'select'; screenT = 0; }
     }
   });
   addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
   function startMatch() {
+    // CPU sorteia um lutador diferente do escolhido pelo jogador.
+    do { cpuIdx = Math.floor(Math.random() * FIGHTERS.length); } while (cpuIdx === playerIdx);
+    player.name = FIGHTERS[playerIdx].name;
+    cpuFighter.name = FIGHTERS[cpuIdx].name;
     player.wins = 0; cpuFighter.wins = 0; round = 1;
     startRound();
   }
   function startRound() {
     player.reset(260, 1); cpuFighter.reset(700, -1);
-    timer = 60; effects = []; screen = 'intro'; screenT = 0;
+    timer = 60; effects = []; screen = 'roundIntro'; screenT = 0;
   }
   function endRound(winner) {
     if (winner) winner.wins++;
@@ -232,7 +263,7 @@ if (typeof document !== 'undefined') {
     screenT += dt;
     shake = Math.max(0, shake - dt);
     effects = effects.filter((e) => (e.t += dt) < 0.45);
-    if (screen === 'intro' && screenT > 1.4) { screen = 'fight'; screenT = 0; }
+    if (screen === 'roundIntro' && screenT > 1.4) { screen = 'fight'; screenT = 0; }
     else if (screen === 'roundEnd' && screenT > 2.4) {
       if (player.wins >= 2 || cpuFighter.wins >= 2) { screen = 'matchEnd'; screenT = 0; }
       else { round++; startRound(); }
@@ -317,11 +348,14 @@ if (typeof document !== 'undefined') {
   function draw() {
     ctx.save();
     if (shake > 0) ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 8);
-    if (images.bar.complete && images.bar.naturalWidth) ctx.drawImage(images.bar, 0, 0, W, H);
+    const bg = images.stages[STAGES[stageIdx].id];
+    if (bg.complete && bg.naturalWidth) ctx.drawImage(bg, 0, 0, W, H);
     else { ctx.fillStyle = '#241a12'; ctx.fillRect(0, 0, W, H); }
 
-    drawFighter(player, 'darkness');
-    drawFighter(cpuFighter, 'batuta');
+    if (screen !== 'intro' && screen !== 'select') {
+      drawFighter(player, FIGHTERS[playerIdx].id);
+      drawFighter(cpuFighter, FIGHTERS[cpuIdx].id);
+    }
 
     for (const e of effects) {
       ctx.font = 'bold 30px Georgia'; ctx.textAlign = 'center';
@@ -330,8 +364,9 @@ if (typeof document !== 'undefined') {
       ctx.strokeText(e.text, e.x, yy); ctx.fillStyle = '#fff36b'; ctx.fillText(e.text, e.x, yy);
     }
 
-    drawBar(36, 28, 380, player.hp, false, 'DARKNESS (você)', player.wins);
-    drawBar(W - 416, 28, 380, cpuFighter.hp, true, 'BATUTA (CPU)', cpuFighter.wins);
+    if (screen !== 'intro' && screen !== 'select') {
+    drawBar(36, 28, 380, player.hp, false, `${player.name} (você)`, player.wins);
+    drawBar(W - 416, 28, 380, cpuFighter.hp, true, `${cpuFighter.name} (CPU)`, cpuFighter.wins);
     ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(W / 2 - 34, 20, 68, 44);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 32px Georgia'; ctx.textAlign = 'center';
     ctx.fillText(String(Math.max(0, Math.ceil(timer))), W / 2, 54);
@@ -339,16 +374,57 @@ if (typeof document !== 'undefined') {
       ctx.font = '14px Georgia'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.fillText('especial recarregando…', 36, 112);
     }
+    }
 
-    if (screen === 'title') {
+    if (screen === 'intro') {
+      ctx.fillStyle = 'rgba(10,6,3,0.55)'; ctx.fillRect(0, 0, W, H);
+      // Lutadores entrando dos lados, em idle animado.
+      const t = Math.min(1, screenT / 1.6), ease = 1 - Math.pow(1 - t, 3);
+      const idleFrame = ['idle','idle2','idle3','idle2'][Math.floor(performance.now() / 200) % 4];
+      const drawIntro = (id, x, facing) => {
+        const img = images[id][idleFrame];
+        if (!img.complete || !img.naturalWidth) return;
+        ctx.save(); ctx.translate(x, GROUND_Y); ctx.scale(facing, 1);
+        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight);
+        ctx.restore();
+      };
+      drawIntro('darkness', -80 + ease * 300, 1);
+      drawIntro('batuta', W + 80 - ease * 300, -1);
+      // Logo real do projeto, surgindo com leve zoom.
+      const logo = images.logo;
+      if (logo.complete && logo.naturalWidth) {
+        const lw = 560 * (0.85 + 0.15 * ease), lh = lw * logo.naturalHeight / logo.naturalWidth;
+        ctx.globalAlpha = Math.min(1, screenT / 0.8);
+        ctx.drawImage(logo, W / 2 - lw / 2, 46, lw, lh);
+        ctx.globalAlpha = 1;
+      } else bigText('AQUELA GALERA', 190, 64);
+      bigText('THE FIGHTING GAME — PC', 356, 28, '#f3e9d2');
+      ctx.font = '18px Georgia'; ctx.fillStyle = '#f3e9d2'; ctx.textAlign = 'center';
+      ctx.fillText('A/D mover · W pular · S agachar/defender · J soco · K chute · L especial', W / 2, 396);
+      if (Math.floor(performance.now() / 500) % 2 === 0) bigText('PRESSIONE ENTER', 462, 34, '#fff36b');
+    } else if (screen === 'select') {
       ctx.fillStyle = 'rgba(10,6,3,0.72)'; ctx.fillRect(0, 0, W, H);
-      bigText('AQUELA GALERA', 190, 64);
-      bigText('THE FIGHTING GAME — PC', 238, 30, '#f3e9d2');
+      bigText('ESCOLHA SEU LUTADOR', 84, 42);
+      const idleFrame = ['idle','idle2','idle3','idle2'][Math.floor(performance.now() / 200) % 4];
+      FIGHTERS.forEach((ft, i) => {
+        const cx = 150 + i * 220, sel = i === playerIdx;
+        ctx.fillStyle = sel ? 'rgba(255,180,58,0.28)' : 'rgba(255,255,255,0.07)';
+        ctx.strokeStyle = sel ? '#ffb43a' : 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = sel ? 4 : 2;
+        ctx.beginPath(); ctx.roundRect(cx - 92, 128, 184, 292, 12); ctx.fill(); ctx.stroke();
+        const img = images[ft.id][idleFrame];
+        if (img.complete && img.naturalWidth) {
+          const hgt = 238, wid = img.naturalWidth * hgt / img.naturalHeight;
+          ctx.drawImage(img, cx - wid / 2, 392 - hgt, wid, hgt);
+        }
+        ctx.font = `bold ${sel ? 26 : 22}px Georgia`; ctx.textAlign = 'center';
+        ctx.fillStyle = sel ? '#fff36b' : '#f3e9d2';
+        ctx.fillText(ft.name, cx, 412);
+      });
       ctx.font = '20px Georgia'; ctx.fillStyle = '#f3e9d2'; ctx.textAlign = 'center';
-      ctx.fillText('Darkness (você)  ×  Batuta (CPU) — melhor de 3 rounds', W / 2, 300);
-      ctx.fillText('A/D mover · W pular · S agachar/defender · J soco · K chute · L especial', W / 2, 336);
-      if (Math.floor(performance.now() / 500) % 2 === 0) bigText('PRESSIONE ENTER', 420, 34, '#fff36b');
-    } else if (screen === 'intro') {
+      ctx.fillText(`Cenário: ${STAGES[stageIdx].name}  (tecla C para trocar)`, W / 2, 462);
+      ctx.fillText('A/D ou setas para escolher · Enter/J para lutar (CPU sorteia o oponente)', W / 2, 494);
+    } else if (screen === 'roundIntro') {
       bigText(screenT < 0.9 ? `ROUND ${round}` : 'LUTEM!', 260, 72, screenT < 0.9 ? '#f3e9d2' : '#ff5252');
     } else if (screen === 'roundEnd') {
       const ko = player.state === 'ko' || cpuFighter.state === 'ko';
@@ -356,10 +432,10 @@ if (typeof document !== 'undefined') {
     } else if (screen === 'matchEnd') {
       ctx.fillStyle = 'rgba(10,6,3,0.55)'; ctx.fillRect(0, 0, W, H);
       const youWon = player.wins >= 2;
-      bigText(youWon ? 'VOCÊ VENCEU!' : 'BATUTA VENCEU', 240, 60, youWon ? '#fff36b' : '#f3e9d2');
+      bigText(youWon ? 'VOCÊ VENCEU!' : `${cpuFighter.name} VENCEU`, 240, 60, youWon ? '#fff36b' : '#f3e9d2');
       ctx.font = '22px Georgia'; ctx.fillStyle = '#f3e9d2'; ctx.textAlign = 'center';
-      ctx.fillText(`Placar: Darkness ${player.wins} × ${cpuFighter.wins} Batuta`, W / 2, 292);
-      if (Math.floor(performance.now() / 500) % 2 === 0) bigText('ENTER PARA REVANCHE', 370, 30, '#ffb43a');
+      ctx.fillText(`Placar: ${player.name} ${player.wins} × ${cpuFighter.wins} ${cpuFighter.name} · cenário ${STAGES[stageIdx].name}`, W / 2, 292);
+      if (Math.floor(performance.now() / 500) % 2 === 0) bigText('ENTER: REVANCHE · ESC/T: TROCAR LUTADOR', 370, 28, '#ffb43a');
     }
     ctx.restore();
   }
